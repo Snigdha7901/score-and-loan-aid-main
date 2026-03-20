@@ -1,0 +1,89 @@
+/**
+ * OTPVerification — Verifies phone via OTP with consent checkboxes.
+ *
+ * SRP: OTP input + consent management.
+ * DIP: Uses maskPhone from formatters, ROUTES from routes.
+ */
+import { useState } from "react";
+import { useNavigate, Link } from "react-router-dom";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
+import { REGEXP_ONLY_DIGITS } from "input-otp";
+import { useApp } from "@/context/AppContext";
+import { ROUTES } from "@/lib/routes";
+import { maskPhone } from "@/lib/formatters";
+import PageLayout from "@/components/shared/PageLayout";
+import PageHeader from "@/components/shared/PageHeader";
+import PrimaryButton from "@/components/shared/PrimaryButton";
+import ConsentCheckbox from "@/components/shared/ConsentCheckbox";
+
+const OTPVerification = () => {
+  const navigate = useNavigate();
+  const { phone } = useApp();
+
+  const [otp, setOtp] = useState("");
+  const [consentBureau, setConsentBureau] = useState(true);
+  const [consentLenders, setConsentLenders] = useState(true);
+  const [consentComms, setConsentComms] = useState(true);
+
+  const maskedPhone = maskPhone(phone);
+  const canSubmit = otp.length === 6 && consentBureau && consentLenders;
+
+  const handleVerify = () => {
+    if (canSubmit) navigate(ROUTES.INTENT);
+  };
+
+  return (
+    <PageLayout>
+      <div className="flex-1 flex flex-col gap-6">
+        <PageHeader
+          title="Verify your number"
+          subtitle={`Enter the 6-digit code sent to ${maskedPhone}`}
+        />
+
+        {/* OTP Input */}
+        <div className="flex flex-col items-center gap-6 animate-scale-in">
+          <InputOTP maxLength={6} value={otp} onChange={setOtp} pattern={REGEXP_ONLY_DIGITS}>
+            <InputOTPGroup className="gap-2">
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <InputOTPSlot
+                  key={i}
+                  index={i}
+                  className="w-12 h-14 rounded-lg bg-card border-border text-foreground text-xl font-semibold transition-all duration-200"
+                />
+              ))}
+            </InputOTPGroup>
+          </InputOTP>
+
+          <button className="text-primary text-sm font-medium hover:underline transition-all active:scale-95">
+            Resend OTP (30s)
+          </button>
+        </div>
+
+        {/* Consent section */}
+        <div className="space-y-3 mt-2 animate-fade-in" style={{ animationDelay: "200ms" }}>
+          <p className="text-xs font-semibold text-foreground">By proceeding, you agree to:</p>
+
+          <ConsentCheckbox checked={consentBureau} onChange={setConsentBureau}>
+            I authorize CreditSathi to fetch my credit bureau report and store & use my personal data as per the{" "}
+            <Link to={ROUTES.PRIVACY_POLICY} className="text-primary font-medium underline">Privacy Policy</Link>.
+          </ConsentCheckbox>
+
+          <ConsentCheckbox checked={consentLenders} onChange={setConsentLenders}>
+            I consent to sharing my data with partner lenders for personalized loan offers and other financial products as per{" "}
+            <Link to={ROUTES.TERMS} className="text-primary font-medium underline">Terms & Conditions</Link>.
+          </ConsentCheckbox>
+
+          <ConsentCheckbox checked={consentComms} onChange={setConsentComms}>
+            I agree to receive transactional and promotional communications from CreditSathi via SMS, email & WhatsApp.
+          </ConsentCheckbox>
+        </div>
+
+        <PrimaryButton onClick={handleVerify} disabled={!canSubmit}>
+          Verify & Continue
+        </PrimaryButton>
+      </div>
+    </PageLayout>
+  );
+};
+
+export default OTPVerification;

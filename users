@@ -1,0 +1,138 @@
+-- Users table
+CREATE TABLE users (
+    id SERIAL PRIMARY KEY,
+    mobile_number VARCHAR(20) UNIQUE NOT NULL,
+    is_subscriber BOOLEAN DEFAULT FALSE
+);
+
+users
+ ├── id (PK)
+ ├── mobile_number
+ └── is_subscriber
+
+        │
+        │ 1-1
+        ▼
+
+subscribers
+ ├── id (PK)
+ ├── user_id (FK)
+ ├── name
+ ├── email
+ └── pan
+ |__ gender
+ city address
+ report download status
+ created_at
+
+
+        │
+        │ 1-N
+        ▼
+
+credit_reports
+ ├── id
+ ├── subscriber_id
+ ├── score
+ └── utilization
+
+        │
+        │ 1-N
+        ▼
+
+targets
+ ├── id
+ ├── subscriber_id
+ └── target_score
+
+-- Subscription details table
+CREATE TABLE subscription_details (
+    id SERIAL PRIMARY KEY,
+    subscriber_id INTEGER REFERENCES subscribers(id),
+    plan VARCHAR(50),
+    status VARCHAR(20),
+    start_date TIMESTAMP,
+    end_date TIMESTAMP,
+    last_payment TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Credit reports table for subscribers (with bureau name)
+CREATE TABLE credit_reports (
+    id SERIAL PRIMARY KEY,
+    subscriber_id INTEGER REFERENCES subscribers(id),
+    bureau VARCHAR(50), -- e.g., 'Experian', 'CIBIL', etc.
+    score INTEGER,
+    category VARCHAR(20),
+    active_loans INTEGER,
+    credit_cards INTEGER,
+    overdue_payments INTEGER,
+    utilization INTEGER,
+    payment_history INTEGER,
+    account_age VARCHAR(50),
+    total_debt BIGINT,
+    closed_loans INTEGER,
+    report_download_status BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+Credit score and category (e.g., "Good")
+Payment history percentage
+Utilization percentage
+Overdue payments count
+Account age (e.g., "4 years 2 months")
+Total debt
+Number of active loans
+Number of credit cards
+Number of closed loans
+
+-- Loans table
+CREATE TABLE loans (
+    id SERIAL PRIMARY KEY,
+    subscriber_id INTEGER REFERENCES subscribers(id),
+    name VARCHAR(100) NOT NULL,
+    emi INTEGER,
+    due_date DATE,
+    status VARCHAR(20), -- e.g., 'overdue', 'upcoming', 'closed'
+    total_amount BIGINT,
+    remaining BIGINT,
+    tenure VARCHAR(50),
+    start_date DATE,
+    closed_date DATE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Credit cards table
+CREATE TABLE credit_cards (
+    id SERIAL PRIMARY KEY,
+    subscriber_id INTEGER REFERENCES subscribers(id),
+    name VARCHAR(100) NOT NULL,
+    bill INTEGER,
+    due_date DATE,
+    min_due INTEGER,
+    credit_limit BIGINT,
+    used BIGINT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Credit enquiries table
+CREATE TABLE credit_enquiries (
+    id SERIAL PRIMARY KEY,
+    subscriber_id INTEGER REFERENCES subscribers(id),
+    lender VARCHAR(100),
+    type VARCHAR(50),
+    date DATE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Closed loans table (optional, or use status in loans)
+CREATE TABLE closed_loans (
+    id SERIAL PRIMARY KEY,
+    subscriber_id INTEGER REFERENCES subscribers(id),
+    name VARCHAR(100) NOT NULL,
+    total_amount BIGINT,
+    closed_date DATE,
+    tenure VARCHAR(50),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
