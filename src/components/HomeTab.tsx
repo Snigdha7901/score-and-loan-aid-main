@@ -19,12 +19,12 @@
  *   - src/components/dashboard/ProductCards.tsx    → FD card + Debt consolidation
  *   - src/components/ScoreHistoryChart.tsx         → Score trend chart
  */
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { User } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { useToast } from "@/hooks/use-toast";
-import { mockCreditReport, mockLoans, mockCreditCards } from "@/data/mockData";
+import { mockLoans, mockCreditCards } from "@/data/mockData";
 import { ROUTES } from "@/lib/routes";
 import PullToRefreshIndicator from "@/components/shared/PullToRefreshIndicator";
 import usePullToRefresh from "@/hooks/usePullToRefresh";
@@ -38,8 +38,12 @@ import ProductCards from "@/components/dashboard/ProductCards";
 const HomeTab = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
-  const { isSubscribed, creditScore, refreshCreditScore, daysUntilRefresh, lastReportPull } = useApp();
-  const report = mockCreditReport;
+  const { isSubscribed, creditScore, creditReport, refreshCreditScore, loadCreditReport, daysUntilRefresh, lastReportPull } = useApp();
+
+  useEffect(() => {
+    if (!isSubscribed) return;
+    void loadCreditReport();
+  }, [isSubscribed, loadCreditReport]);
 
   /** Pull-to-refresh handler — shows toast with result */
   const handleRefresh = useCallback(async () => {
@@ -100,7 +104,7 @@ const HomeTab = () => {
       <ScoreCard
         isSubscribed={isSubscribed}
         creditScore={creditScore}
-        category={report.category}
+        category={creditReport.category}
         lastPullFormatted={lastPullFormatted}
         daysUntilRefresh={daysUntilRefresh}
       />

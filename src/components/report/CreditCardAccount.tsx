@@ -17,6 +17,8 @@ interface CreditCardAccountProps {
     due: string;
     used: number;
     limit: number;
+    billLabel?: string;
+    dueLabel?: string;
   };
   /** Stagger animation index */
   index: number;
@@ -67,11 +69,11 @@ const CreditCardAccount = ({ card, index }: CreditCardAccountProps) => {
       {/* Bill & due date */}
       <div className="grid grid-cols-2 gap-2 text-xs">
         <div>
-          <span className="text-muted-foreground">Bill: </span>
+          <span className="text-muted-foreground">{card.billLabel ?? "Bill"}: </span>
           <span className="text-foreground font-medium">{formatCurrency(card.bill)}</span>
         </div>
         <div>
-          <span className="text-muted-foreground">Due: </span>
+          <span className="text-muted-foreground">{card.dueLabel ?? "Due"}: </span>
           <span className="text-foreground">{card.due}</span>
         </div>
       </div>

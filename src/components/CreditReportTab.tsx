@@ -10,12 +10,11 @@
  *   - src/components/report/EnquiryRow.tsx        → Hard enquiry rows
  *   - src/components/shared/LockedFeature.tsx     → Paywall state
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Download, ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useApp } from "@/context/AppContext";
-import { mockCreditReport, mockLoans, mockClosedLoans, mockCreditCards, mockCreditEnquiries } from "@/data/mockData";
 import { formatCurrency } from "@/lib/formatters";
 import ScoreCircle from "@/components/ScoreCircle";
 import LockedFeature from "@/components/shared/LockedFeature";
@@ -25,9 +24,20 @@ import LoanAccount from "@/components/report/LoanAccount";
 import EnquiryRow from "@/components/report/EnquiryRow";
 
 const CreditReportTab = () => {
-  const { isSubscribed } = useApp();
-  const report = mockCreditReport;
+  const { isSubscribed, creditReport, lastReportPull, daysUntilRefresh, loadCreditReport } = useApp();
+  const report = creditReport;
   const [showClosedLoans, setShowClosedLoans] = useState(false);
+
+  useEffect(() => {
+    if (!isSubscribed) return;
+    void loadCreditReport();
+  }, [isSubscribed, loadCreditReport]);
+
+  const lastPullFormatted = lastReportPull.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
 
   /* Locked state for non-subscribers */
   if (!isSubscribed) {
@@ -56,7 +66,7 @@ const CreditReportTab = () => {
 
       {/* Score circle */}
       <div className="flex justify-center gradient-score-bg rounded-2xl p-6 border border-border premium-shadow animate-scale-in">
-        <ScoreCircle score={report.score} category={report.category} lastUpdated="4 Mar 2026" daysUntilRefresh={7} />
+        <ScoreCircle score={report.score} category={report.category} lastUpdated={lastPullFormatted} daysUntilRefresh={daysUntilRefresh} />
       </div>
 
       {/* Quick stats grid */}
@@ -87,21 +97,21 @@ const CreditReportTab = () => {
         <Tabs defaultValue="credit-cards" className="w-full">
           <TabsList className="w-full bg-secondary rounded-xl h-11">
             <TabsTrigger value="credit-cards" className="flex-1 rounded-lg text-xs font-semibold data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-              Credit Cards ({mockCreditCards.length})
+              Credit Cards ({report.creditCardsList.length})
             </TabsTrigger>
             <TabsTrigger value="loan-emi" className="flex-1 rounded-lg text-xs font-semibold data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-              Loan EMIs ({mockLoans.length})
+              Loan EMIs ({report.activeLoansList.length})
             </TabsTrigger>
           </TabsList>
 
           <TabsContent value="credit-cards" className="mt-3 space-y-3">
-            {mockCreditCards.map((card, i) => (
+            {report.creditCardsList.map((card, i) => (
               <CreditCardAccount key={card.id} card={card} index={i} />
             ))}
           </TabsContent>
 
           <TabsContent value="loan-emi" className="mt-3 space-y-3">
-            {mockLoans.map((loan, i) => (
+            {report.activeLoansList.map((loan, i) => (
               <LoanAccount key={loan.id} loan={loan} index={i} />
             ))}
           </TabsContent>
@@ -112,7 +122,7 @@ const CreditReportTab = () => {
       <section>
         <button onClick={() => setShowClosedLoans(!showClosedLoans)} className="flex items-center justify-between w-full mb-3">
           <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">
-            Closed Loans ({mockClosedLoans.length})
+            Closed Loans ({report.closedLoansList.length})
           </h2>
           {showClosedLoans
             ? <ChevronUp className="w-4 h-4 text-muted-foreground" />
@@ -121,7 +131,7 @@ const CreditReportTab = () => {
         </button>
         {showClosedLoans && (
           <div className="space-y-3 animate-fade-in">
-            {mockClosedLoans.map((loan, i) => (
+            {report.closedLoansList.map((loan, i) => (
               <AnimatedCard key={loan.id} index={i} className="gradient-card rounded-xl p-4 border border-border opacity-70">
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-sm font-medium text-foreground">{loan.name}</span>
@@ -140,10 +150,10 @@ const CreditReportTab = () => {
       {/* Credit Enquiries */}
       <section>
         <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-3">
-          Credit Enquiries ({mockCreditEnquiries.length})
+          Credit Enquiries ({report.enquiries.length})
         </h2>
         <div className="space-y-3">
-          {mockCreditEnquiries.map((enq, i) => (
+          {report.enquiries.map((enq, i) => (
             <EnquiryRow key={enq.id} enquiry={enq} index={i} />
           ))}
         </div>

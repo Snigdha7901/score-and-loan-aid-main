@@ -25,12 +25,18 @@ const getMaxDobDate = (): string => {
 
 const IdentityVerification = () => {
   const navigate = useNavigate();
-  const { userName, setUserName, panNumber, setPanNumber, dob, setDob } = useApp();
+  const { userName, setUserName, panNumber, setPanNumber, dob, setDob, phone } = useApp();
 
   const [step, setStep] = useState(1);
   const [pan, setPan] = useState(panNumber);
   const [name, setName] = useState(userName);
   const [localDob, setLocalDob] = useState(dob);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+
+  const submitPhoneApiUrl =
+    import.meta.env.VITE_SUBMIT_PHONE_API_URL?.trim() ||
+    "http://localhost:3000/api/submit-phone";
 
   /* Already verified → skip straight to paywall */
   if (userName.length > 2 && PAN_REGEX.test(panNumber) && dob.length > 0) {
@@ -46,20 +52,58 @@ const IdentityVerification = () => {
   /* --- Step handlers (save to context at each stage) --- */
   const handlePanSubmit = () => {
     if (!isPanValid) return;
+    setSubmitError("");
     setPanNumber(pan);
     setStep(2);
   };
 
   const handleNameSubmit = () => {
     if (!isNameValid) return;
+    setSubmitError("");
     setUserName(name.trim());
     setStep(3);
   };
 
-  const handleDobSubmit = () => {
-    if (!isDobValid) return;
-    setDob(localDob);
-    navigate(ROUTES.PAYWALL);
+  const handleDobSubmit = async () => {
+    if (!isDobValid || isSubmitting) return;
+
+    setIsSubmitting(true);
+    setSubmitError("");
+
+    try {
+      if (!phone) {
+        throw new Error("Phone number is missing from session");
+      }
+
+      const response = await fetch(submitPhoneApiUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          phone,
+          pan,
+          dob: localDob,
+          name: name.trim(),
+        }),
+      });
+
+      const payload = await response.json().catch(() => null);
+
+      if (!response.ok || payload?.success === false) {
+        throw new Error(payload?.message || `submit-phone API returned ${response.status}`);
+      }
+
+      setPanNumber(pan);
+      setUserName(name.trim());
+      setDob(localDob);
+      navigate(ROUTES.PAYWALL);
+    } catch (error) {
+      console.error("Failed to submit identity details", error);
+      setSubmitError("We could not submit your details right now. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -127,11 +171,17 @@ const IdentityVerification = () => {
                   onChange: (e) => setLocalDob(e.target.value),
                 }}
               />
-              <PrimaryButton onClick={handleDobSubmit} disabled={!isDobValid} className="mt-4">
-                Verify & Continue
+              <PrimaryButton onClick={handleDobSubmit} disabled={!isDobValid || isSubmitting} className="mt-4">
+                {isSubmitting ? "Submitting..." : "Verify & Continue"}
               </PrimaryButton>
             </div>
           </div>
+        )}
+
+        {submitError && (
+          <p className="text-center text-destructive text-xs">
+            {submitError}
+          </p>
         )}
 
         <p className="text-center text-muted-foreground text-xs">

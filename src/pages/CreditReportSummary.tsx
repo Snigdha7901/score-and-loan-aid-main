@@ -5,8 +5,10 @@
  * DIP: Uses ROUTES from routes, formatCurrency not needed here (plain numbers).
  */
 import { useNavigate } from "react-router-dom";
+import { useEffect } from "react";
 import { ArrowRight } from "lucide-react";
-import { mockCreditReport, mockImprovementPlan } from "@/data/mockData";
+import { mockImprovementPlan } from "@/data/mockData";
+import { useApp } from "@/context/AppContext";
 import { ROUTES } from "@/lib/routes";
 import ScoreCircle from "@/components/ScoreCircle";
 import PrimaryButton from "@/components/shared/PrimaryButton";
@@ -21,7 +23,18 @@ const IMPACT_STYLES = {
 
 const CreditReportSummary = () => {
   const navigate = useNavigate();
-  const report = mockCreditReport;
+  const { creditReport, lastReportPull, daysUntilRefresh, loadCreditReport } = useApp();
+  const report = creditReport;
+
+  useEffect(() => {
+    void loadCreditReport();
+  }, [loadCreditReport]);
+
+  const lastPullFormatted = lastReportPull.toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
 
   const stats = [
     { label: "Active Loans", value: report.activeLoans, color: "text-foreground" },
@@ -38,7 +51,12 @@ const CreditReportSummary = () => {
 
       {/* Score visualization */}
       <div className="flex justify-center mb-8 animate-scale-in">
-        <ScoreCircle score={report.score} category={report.category} />
+        <ScoreCircle
+          score={report.score}
+          category={report.category}
+          lastUpdated={lastPullFormatted}
+          daysUntilRefresh={daysUntilRefresh}
+        />
       </div>
 
       {/* Quick stats grid */}

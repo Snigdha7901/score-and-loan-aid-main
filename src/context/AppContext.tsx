@@ -7,8 +7,16 @@
  * Provided by: src/App.tsx → Wraps entire app in <AppProvider>
  * Consumed by: Nearly every page and component via useApp() hook.
  */
-import React, { createContext, useContext, useState, ReactNode } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState, ReactNode } from "react";
 import { REFRESH_COOLDOWN_DAYS, DEFAULT_CREDIT_SCORE, SCORE_RANGE } from "@/lib/constants";
+import {
+  buildExperianRequestPayload,
+  fetchExperianReport,
+  getFallbackCreditReport,
+  getScoreCategory,
+  type ExperianRequestPayload,
+  type NormalizedCreditReport,
+} from "@/lib/experian";
 
 /**
  * Shape of the global app state.
@@ -34,6 +42,15 @@ interface AppState {
   /** Credit score (currently mocked at 742) */
   creditScore: number;
 
+  /** Normalized credit report data used across dashboard and report pages */
+  creditReport: NormalizedCreditReport;
+
+  /** Whether the Experian report is being loaded */
+  isCreditReportLoading: boolean;
+
+  /** Data source currently powering the credit report */
+  creditReportSource: "mock" | "experian";
+
   /** 10-digit Indian mobile number */
   phone: string;
   setPhone: (v: string) => void;
@@ -48,11 +65,53 @@ interface AppState {
    */
   refreshCreditScore: () => Promise<boolean>;
 
+  /** Load the Experian report into state and session storage */
+  loadCreditReport: (force?: boolean) => Promise<boolean>;
+
   /** Days remaining until next refresh is allowed */
   daysUntilRefresh: number;
 }
 
 const AppContext = createContext<AppState | null>(null);
+
+const fallbackCreditReport = getFallbackCreditReport();
+const PHONE_STORAGE_KEY = "creditsathi_phone";
+const USER_NAME_STORAGE_KEY = "creditsathi_user_name";
+const PAN_STORAGE_KEY = "creditsathi_pan";
+const DOB_STORAGE_KEY = "creditsathi_dob";
+const EXPERIAN_REPORT_STORAGE_KEY = "creditsathi_experian_report";
+const EXPERIAN_RAW_RESPONSE_STORAGE_KEY = "creditsathi_experian_raw_response";
+const EXPERIAN_REQUEST_PAYLOAD_STORAGE_KEY = "creditsathi_experian_request_payload";
+
+const readStoredCreditReport = (): NormalizedCreditReport => {
+  if (typeof window === "undefined") return fallbackCreditReport;
+
+  const stored = window.sessionStorage.getItem(EXPERIAN_REPORT_STORAGE_KEY);
+  if (!stored) return fallbackCreditReport;
+
+  try {
+    const parsed = JSON.parse(stored) as NormalizedCreditReport & { lastReportPull?: string };
+    return {
+      ...parsed,
+      lastReportPull: parsed.lastReportPull ? new Date(parsed.lastReportPull) : fallbackCreditReport.lastReportPull,
+    };
+  } catch {
+    return fallbackCreditReport;
+  }
+};
+
+const readStoredRequestPayload = (): ExperianRequestPayload | null => {
+  if (typeof window === "undefined") return null;
+
+  const stored = window.sessionStorage.getItem(EXPERIAN_REQUEST_PAYLOAD_STORAGE_KEY);
+  if (!stored) return null;
+
+  try {
+    return JSON.parse(stored) as ExperianRequestPayload;
+  } catch {
+    return null;
+  }
+};
 
 /**
  * AppProvider — Wraps the app and provides global state to all children.
@@ -60,17 +119,29 @@ const AppContext = createContext<AppState | null>(null);
  */
 export const AppProvider = ({ children }: { children: ReactNode }) => {
   const [isSubscribed, setIsSubscribed] = useState(false);
-  const [userName, setUserName] = useState("");
-  const [panNumber, setPanNumber] = useState("");
-  const [dob, setDob] = useState("");
-  const [phone, setPhone] = useState("");
-  const [creditScore, setCreditScore] = useState(DEFAULT_CREDIT_SCORE);
-  const [lastReportPull, setLastReportPull] = useState(() => {
-    /* Default: 3 days ago (simulates a recent pull for demo) */
-    const d = new Date();
-    d.setDate(d.getDate() - 3);
-    return d;
+  const [userName, setUserName] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return window.sessionStorage.getItem(USER_NAME_STORAGE_KEY) ?? "";
   });
+  const [panNumber, setPanNumber] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return window.sessionStorage.getItem(PAN_STORAGE_KEY) ?? "";
+  });
+  const [dob, setDob] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return window.sessionStorage.getItem(DOB_STORAGE_KEY) ?? "";
+  });
+  const [phone, setPhone] = useState(() => {
+    if (typeof window === "undefined") return "";
+    return window.sessionStorage.getItem(PHONE_STORAGE_KEY) ?? "";
+  });
+  const [creditScore, setCreditScore] = useState(DEFAULT_CREDIT_SCORE);
+  const [creditReport, setCreditReport] = useState<NormalizedCreditReport>(readStoredCreditReport);
+  const [creditReportSource, setCreditReportSource] = useState<"mock" | "experian">(
+    () => (typeof window !== "undefined" && window.sessionStorage.getItem(EXPERIAN_REPORT_STORAGE_KEY) ? "experian" : "mock"),
+  );
+  const [isCreditReportLoading, setIsCreditReportLoading] = useState(false);
+  const [lastReportPull, setLastReportPull] = useState(readStoredCreditReport().lastReportPull);
 
   /** Calculate days remaining in cooldown */
   const daysSincePull = Math.floor(
@@ -78,35 +149,156 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   );
   const daysUntilRefresh = Math.max(0, REFRESH_COOLDOWN_DAYS - daysSincePull);
 
-  const refreshCreditScore = async (): Promise<boolean> => {
-    /* Simulate network delay */
-    await new Promise((r) => setTimeout(r, 1500));
+  const experianApiUrl = import.meta.env.VITE_EXPERIAN_API_URL?.trim();
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    if (phone) {
+      window.sessionStorage.setItem(PHONE_STORAGE_KEY, phone);
+      return;
+    }
+
+    window.sessionStorage.removeItem(PHONE_STORAGE_KEY);
+  }, [phone]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (userName) {
+      window.sessionStorage.setItem(USER_NAME_STORAGE_KEY, userName);
+      return;
+    }
+    window.sessionStorage.removeItem(USER_NAME_STORAGE_KEY);
+  }, [userName]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (panNumber) {
+      window.sessionStorage.setItem(PAN_STORAGE_KEY, panNumber);
+      return;
+    }
+    window.sessionStorage.removeItem(PAN_STORAGE_KEY);
+  }, [panNumber]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (dob) {
+      window.sessionStorage.setItem(DOB_STORAGE_KEY, dob);
+      return;
+    }
+    window.sessionStorage.removeItem(DOB_STORAGE_KEY);
+  }, [dob]);
+
+  const getCurrentRequestPayload = useCallback(() => buildExperianRequestPayload({
+    phone,
+    pan: panNumber,
+    dob,
+    name: userName,
+  }), [dob, panNumber, phone, userName]);
+
+  const applyCreditReport = useCallback((report: NormalizedCreditReport, source: "mock" | "experian") => {
+    setCreditReport(report);
+    setCreditReportSource(source);
+    setCreditScore(report.score);
+    setLastReportPull(report.lastReportPull);
+    if (report.userName) setUserName(report.userName);
+    if (report.pan) setPanNumber(report.pan);
+    if (report.phone) setPhone(report.phone);
+  }, []);
+
+  const loadCreditReport = useCallback(async (force = false): Promise<boolean> => {
+    if (!experianApiUrl) return false;
+
+    const requestPayload = getCurrentRequestPayload();
+    const storedPayload = readStoredRequestPayload();
+    const hasMatchingCachedPayload =
+      !force &&
+      storedPayload &&
+      JSON.stringify(storedPayload) === JSON.stringify(requestPayload) &&
+      typeof window !== "undefined" &&
+      Boolean(window.sessionStorage.getItem(EXPERIAN_REPORT_STORAGE_KEY));
+
+    if (hasMatchingCachedPayload) {
+      const cachedReport = readStoredCreditReport();
+      applyCreditReport(cachedReport, "experian");
+      return true;
+    }
+
+    setIsCreditReportLoading(true);
+    try {
+      const { report, rawResponse } = await fetchExperianReport(experianApiUrl, requestPayload);
+      applyCreditReport(report, "experian");
+
+      if (typeof window !== "undefined") {
+        window.sessionStorage.setItem(EXPERIAN_REPORT_STORAGE_KEY, JSON.stringify(report));
+        window.sessionStorage.setItem(EXPERIAN_RAW_RESPONSE_STORAGE_KEY, JSON.stringify(rawResponse));
+        window.sessionStorage.setItem(EXPERIAN_REQUEST_PAYLOAD_STORAGE_KEY, JSON.stringify(requestPayload));
+      }
+
+      return true;
+    } catch (error) {
+      console.error("Failed to load Experian report", error);
+      if (force) applyCreditReport(fallbackCreditReport, "mock");
+      return false;
+    } finally {
+      setIsCreditReportLoading(false);
+    }
+  }, [applyCreditReport, experianApiUrl, getCurrentRequestPayload]);
+
+  const refreshCreditScore = useCallback(async (): Promise<boolean> => {
     if (daysUntilRefresh > 0) return false;
 
-    /* Actual refresh: randomize score slightly (mock) */
+    if (experianApiUrl) {
+      return loadCreditReport(true);
+    }
+
+    await new Promise((r) => setTimeout(r, 1500));
+
     const delta = Math.floor(Math.random() * 11) - 5;
-    setCreditScore((prev) =>
-      Math.max(SCORE_RANGE.min, Math.min(SCORE_RANGE.max, prev + delta))
-    );
+    const nextScore = Math.max(SCORE_RANGE.min, Math.min(SCORE_RANGE.max, creditScore + delta));
+    setCreditScore(nextScore);
+    setCreditReport((prev) => ({
+      ...prev,
+      score: nextScore,
+      category: getScoreCategory(nextScore),
+      lastReportPull: new Date(),
+    }));
     setLastReportPull(new Date());
     return true;
-  };
+  }, [creditScore, daysUntilRefresh, experianApiUrl, loadCreditReport]);
+
+  const contextValue = useMemo(() => ({
+    isSubscribed, setIsSubscribed,
+    userName, setUserName,
+    panNumber, setPanNumber,
+    dob, setDob,
+    creditScore,
+    creditReport,
+    isCreditReportLoading,
+    creditReportSource,
+    phone, setPhone,
+    lastReportPull,
+    refreshCreditScore,
+    loadCreditReport,
+    daysUntilRefresh,
+  }), [
+    isSubscribed,
+    userName,
+    panNumber,
+    dob,
+    creditScore,
+    creditReport,
+    isCreditReportLoading,
+    creditReportSource,
+    phone,
+    lastReportPull,
+    refreshCreditScore,
+    loadCreditReport,
+    daysUntilRefresh,
+  ]);
 
   return (
-    <AppContext.Provider
-      value={{
-        isSubscribed, setIsSubscribed,
-        userName, setUserName,
-        panNumber, setPanNumber,
-        dob, setDob,
-        creditScore,
-        phone, setPhone,
-        lastReportPull,
-        refreshCreditScore,
-        daysUntilRefresh,
-      }}
-    >
+    <AppContext.Provider value={contextValue}>
       {children}
     </AppContext.Provider>
   );

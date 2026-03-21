@@ -15,18 +15,86 @@ import PageLayout from "@/components/shared/PageLayout";
 import PageHeader from "@/components/shared/PageHeader";
 import PrimaryButton from "@/components/shared/PrimaryButton";
 
+const normalizeDob = (value: unknown): string => {
+  const raw = String(value ?? "").trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  if (/^\d{8}$/.test(raw)) return `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`;
+  return "";
+};
+
+const getSubmitField = (payload: unknown, keys: string[]): string => {
+  if (!payload || typeof payload !== "object") return "";
+
+  const record = payload as Record<string, unknown>;
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+    if (typeof value === "number") return String(value);
+  }
+
+  if (record.data && typeof record.data === "object") {
+    return getSubmitField(record.data, keys);
+  }
+
+  return "";
+};
+
 const PhoneEntry = () => {
   const navigate = useNavigate();
-  const { setPhone } = useApp();
+  const { setPhone, setPanNumber, setUserName, setDob } = useApp();
   const [number, setNumber] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+
+  const submitPhoneApiUrl =
+    import.meta.env.VITE_SUBMIT_PHONE_API_URL?.trim() ||
+    "http://localhost:3000/api/submit-phone";
 
   const isValid = number.length === 10 && VALID_PHONE_PREFIXES.includes(number[0] as typeof VALID_PHONE_PREFIXES[number]);
   const showError = number.length === 10 && !isValid;
 
-  const handleContinue = () => {
-    if (isValid) {
+  const handleContinue = async () => {
+    if (!isValid || isSubmitting) return;
+
+    setIsSubmitting(true);
+    setSubmitError("");
+
+    if (typeof window !== "undefined") {
+      window.sessionStorage.clear();
+    }
+
+    try {
+      const response = await fetch(submitPhoneApiUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          phone: number,
+        }),
+      });
+
+      const payload = await response.json().catch(() => null);
+
+      if (!response.ok || payload?.success === false) {
+        throw new Error(payload?.message || `submit-phone API returned ${response.status}`);
+      }
+
       setPhone(number);
+      const returnedPan = getSubmitField(payload, ["pan", "pan_number", "panNumber"]);
+      const returnedName = getSubmitField(payload, ["name", "full_name", "fullName"]);
+      const returnedDob = normalizeDob(getSubmitField(payload, ["dob", "date_of_birth", "dateOfBirth"]));
+
+      if (returnedPan) setPanNumber(returnedPan.toUpperCase());
+      if (returnedName) setUserName(returnedName);
+      if (returnedDob) setDob(returnedDob);
+
       navigate(ROUTES.OTP);
+    } catch (error) {
+      console.error("Failed to submit phone number", error);
+      setSubmitError("We could not verify your mobile number right now. Please try again.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -61,8 +129,14 @@ const PhoneEntry = () => {
             </p>
           )}
 
-          <PrimaryButton onClick={handleContinue} disabled={!isValid}>
-            Continue
+          {submitError && (
+            <p className="text-xs text-destructive animate-fade-in">
+              {submitError}
+            </p>
+          )}
+
+          <PrimaryButton onClick={handleContinue} disabled={!isValid || isSubmitting}>
+            {isSubmitting ? "Submitting..." : "Continue"}
           </PrimaryButton>
 
           <p className="text-center text-muted-foreground text-xs">

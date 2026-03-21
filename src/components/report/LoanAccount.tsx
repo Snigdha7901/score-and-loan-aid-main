@@ -17,6 +17,9 @@ interface LoanAccountProps {
     status: "overdue" | "upcoming";
     remaining: number;
     tenure: string;
+    paymentLabel?: string;
+    dueLabel?: string;
+    balanceLabel?: string;
   };
   index: number;
 }
@@ -36,17 +39,17 @@ const LoanAccount = ({ loan, index }: LoanAccountProps) => (
     </div>
     <div className="grid grid-cols-2 gap-2 text-xs">
       <div>
-        <span className="text-muted-foreground">EMI: </span>
+        <span className="text-muted-foreground">{loan.paymentLabel ?? "EMI"}: </span>
         <span className="text-foreground font-medium">{formatCurrency(loan.emi)}</span>
       </div>
       <div>
-        <span className="text-muted-foreground">Due: </span>
+        <span className="text-muted-foreground">{loan.dueLabel ?? "Due"}: </span>
         <span className={loan.status === "overdue" ? "text-destructive font-medium" : "text-foreground"}>
           {loan.due}
         </span>
       </div>
       <div>
-        <span className="text-muted-foreground">Remaining: </span>
+        <span className="text-muted-foreground">{loan.balanceLabel ?? "Remaining"}: </span>
         <span className="text-foreground">{formatCurrency(loan.remaining)}</span>
       </div>
       <div>
