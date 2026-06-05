@@ -14,7 +14,7 @@ import { VALID_PHONE_PREFIXES } from "@/lib/constants";
 import PageLayout from "@/components/shared/PageLayout";
 import PageHeader from "@/components/shared/PageHeader";
 import PrimaryButton from "@/components/shared/PrimaryButton";
-
+/*
 const normalizeDob = (value: unknown): string => {
   const raw = String(value ?? "").trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
@@ -37,18 +37,18 @@ const getSubmitField = (payload: unknown, keys: string[]): string => {
   }
 
   return "";
-};
+};*/
 
 const PhoneEntry = () => {
   const navigate = useNavigate();
-  const { setPhone, setPanNumber, setUserName, setDob } = useApp();
+  const { setPhone } = useApp();
   const [number, setNumber] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
 
-  const submitPhoneApiUrl =
-    import.meta.env.VITE_SUBMIT_PHONE_API_URL?.trim() ||
-    "http://localhost:3000/api/submit-phone";
+  const requestOtpApiUrl =
+    import.meta.env.VITE_REQUEST_OTP_API_URL?.trim() ||
+    "http://localhost:3000/api/send-otp";
 
   const isValid = number.length === 10 && VALID_PHONE_PREFIXES.includes(number[0] as typeof VALID_PHONE_PREFIXES[number]);
   const showError = number.length === 10 && !isValid;
@@ -64,7 +64,7 @@ const PhoneEntry = () => {
     }
 
     try {
-      const response = await fetch(submitPhoneApiUrl, {
+      const response = await fetch(requestOtpApiUrl, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -77,22 +77,14 @@ const PhoneEntry = () => {
       const payload = await response.json().catch(() => null);
 
       if (!response.ok || payload?.success === false) {
-        throw new Error(payload?.message || `submit-phone API returned ${response.status}`);
+        throw new Error(payload?.message || `request-otp API returned ${response.status}`);
       }
 
       setPhone(number);
-      const returnedPan = getSubmitField(payload, ["pan", "pan_number", "panNumber"]);
-      const returnedName = getSubmitField(payload, ["name", "full_name", "fullName"]);
-      const returnedDob = normalizeDob(getSubmitField(payload, ["dob", "date_of_birth", "dateOfBirth"]));
-
-      if (returnedPan) setPanNumber(returnedPan.toUpperCase());
-      if (returnedName) setUserName(returnedName);
-      if (returnedDob) setDob(returnedDob);
-
       navigate(ROUTES.OTP);
     } catch (error) {
-      console.error("Failed to submit phone number", error);
-      setSubmitError("We could not verify your mobile number right now. Please try again.");
+      console.error("Failed to request OTP", error);
+      setSubmitError(error instanceof Error ? error.message : "We could not send the OTP right now. Please try again.");
     } finally {
       setIsSubmitting(false);
     }

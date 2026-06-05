@@ -24,12 +24,47 @@ const OTPVerification = () => {
   const [consentBureau, setConsentBureau] = useState(true);
   const [consentLenders, setConsentLenders] = useState(true);
   const [consentComms, setConsentComms] = useState(true);
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [verifyError, setVerifyError] = useState("");
 
   const maskedPhone = maskPhone(phone);
-  const canSubmit = otp.length === 6 && consentBureau && consentLenders;
+  const canSubmit = Boolean(phone) && otp.length === 6 && consentBureau && consentLenders && !isVerifying;
 
-  const handleVerify = () => {
-    if (canSubmit) navigate(ROUTES.INTENT);
+  const verifyOtpApiUrl =
+    import.meta.env.VITE_VERIFY_OTP_API_URL?.trim() ||
+    "http://localhost:3000/api/verify-otp";
+
+  const handleVerify = async () => {
+    if (!canSubmit) return;
+
+    setIsVerifying(true);
+    setVerifyError("");
+
+    try {
+      const response = await fetch(verifyOtpApiUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          phone,
+          otp,
+        }),
+      });
+
+      const payload = await response.json().catch(() => null);
+
+      if (!response.ok || payload?.success === false) {
+        throw new Error(payload?.message || "We could not verify the OTP right now. Please try again.");
+      }
+
+      navigate(ROUTES.INTENT);
+    } catch (error) {
+      console.error("Failed to verify OTP", error);
+      setVerifyError(error instanceof Error ? error.message : "We could not verify the OTP right now. Please try again.");
+    } finally {
+      setIsVerifying(false);
+    }
   };
 
   return (
@@ -59,6 +94,12 @@ const OTPVerification = () => {
           </button>
         </div>
 
+        {verifyError && (
+          <p className="text-xs text-destructive text-center animate-fade-in">
+            {verifyError}
+          </p>
+        )}
+
         {/* Consent section */}
         <div className="space-y-3 mt-2 animate-fade-in" style={{ animationDelay: "200ms" }}>
           <p className="text-xs font-semibold text-foreground">By proceeding, you agree to:</p>
@@ -79,7 +120,7 @@ const OTPVerification = () => {
         </div>
 
         <PrimaryButton onClick={handleVerify} disabled={!canSubmit}>
-          Verify & Continue
+          {isVerifying ? "Verifying..." : "Verify & Continue"}
         </PrimaryButton>
       </div>
     </PageLayout>
