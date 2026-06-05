@@ -11,13 +11,31 @@ import { REGEXP_ONLY_DIGITS } from "input-otp";
 import { useApp } from "@/context/AppContext";
 import { ROUTES } from "@/lib/routes";
 import { maskPhone } from "@/lib/formatters";
+import { useToast } from "@/hooks/use-toast";
 import PageLayout from "@/components/shared/PageLayout";
 import PageHeader from "@/components/shared/PageHeader";
 import PrimaryButton from "@/components/shared/PrimaryButton";
 import ConsentCheckbox from "@/components/shared/ConsentCheckbox";
 
+type OtpApiPayload = {
+  success?: boolean;
+  message?: string;
+  isBlocked?: boolean;
+  data?: {
+    message?: string;
+    isBlocked?: boolean;
+  };
+};
+
+const getPayloadMessage = (payload: OtpApiPayload | null, fallback: string) =>
+  payload?.message?.trim() || payload?.data?.message?.trim() || fallback;
+
+const getPayloadIsBlocked = (payload: OtpApiPayload | null) =>
+  Boolean(payload?.isBlocked ?? payload?.data?.isBlocked);
+
 const OTPVerification = () => {
   const navigate = useNavigate();
+  const { toast } = useToast();
   const { phone } = useApp();
 
   const [otp, setOtp] = useState("");
@@ -52,15 +70,31 @@ const OTPVerification = () => {
         }),
       });
 
-      const payload = await response.json().catch(() => null);
+      const payload = await response.json().catch(() => null) as OtpApiPayload | null;
 
       if (!response.ok || payload?.success === false) {
-        throw new Error(payload?.message || "We could not verify the OTP right now. Please try again.");
+        setOtp("");
+
+        const message = getPayloadMessage(payload, "We could not verify the OTP right now. Please try again.");
+
+        if (getPayloadIsBlocked(payload)) {
+          toast({
+            title: "Too many failed OTP attempts",
+            description: "Please check your phone number and try again.",
+            variant: "destructive",
+          });
+
+          navigate(ROUTES.PHONE, { replace: true });
+          return;
+        }
+
+        throw new Error(message);
       }
 
       navigate(ROUTES.INTENT);
     } catch (error) {
       console.error("Failed to verify OTP", error);
+      setOtp("");
       setVerifyError(error instanceof Error ? error.message : "We could not verify the OTP right now. Please try again.");
     } finally {
       setIsVerifying(false);

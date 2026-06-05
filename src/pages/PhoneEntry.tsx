@@ -11,36 +11,30 @@ import { Input } from "@/components/ui/input";
 import { useApp } from "@/context/AppContext";
 import { ROUTES } from "@/lib/routes";
 import { VALID_PHONE_PREFIXES } from "@/lib/constants";
+import { useToast } from "@/hooks/use-toast";
 import PageLayout from "@/components/shared/PageLayout";
 import PageHeader from "@/components/shared/PageHeader";
 import PrimaryButton from "@/components/shared/PrimaryButton";
-/*
-const normalizeDob = (value: unknown): string => {
-  const raw = String(value ?? "").trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-  if (/^\d{8}$/.test(raw)) return `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`;
-  return "";
+
+type OtpApiPayload = {
+  success?: boolean;
+  message?: string;
+  isBlocked?: boolean;
+  data?: {
+    message?: string;
+    isBlocked?: boolean;
+  };
 };
 
-const getSubmitField = (payload: unknown, keys: string[]): string => {
-  if (!payload || typeof payload !== "object") return "";
+const getPayloadMessage = (payload: OtpApiPayload | null, fallback: string) =>
+  payload?.message?.trim() || payload?.data?.message?.trim() || fallback;
 
-  const record = payload as Record<string, unknown>;
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === "string" && value.trim()) return value.trim();
-    if (typeof value === "number") return String(value);
-  }
-
-  if (record.data && typeof record.data === "object") {
-    return getSubmitField(record.data, keys);
-  }
-
-  return "";
-};*/
+const getPayloadIsBlocked = (payload: OtpApiPayload | null) =>
+  Boolean(payload?.isBlocked ?? payload?.data?.isBlocked);
 
 const PhoneEntry = () => {
   const navigate = useNavigate();
+  const { toast } = useToast();
   const { setPhone } = useApp();
   const [number, setNumber] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -74,10 +68,20 @@ const PhoneEntry = () => {
         }),
       });
 
-      const payload = await response.json().catch(() => null);
+      const payload = await response.json().catch(() => null) as OtpApiPayload | null;
 
       if (!response.ok || payload?.success === false) {
-        throw new Error(payload?.message || `request-otp API returned ${response.status}`);
+        const message = getPayloadMessage(payload, "We could not send the OTP right now. Please try again.");
+
+        if (getPayloadIsBlocked(payload)) {
+          toast({
+            title: "OTP blocked for this number",
+            description: "Please check your phone number and try again.",
+            variant: "destructive",
+          });
+        }
+
+        throw new Error(message);
       }
 
       setPhone(number);
